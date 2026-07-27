@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Timer</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Inter:wght@400;500;600&display=swap');
+
+  :root{
+    --bg:#121212;
+    --surface:#1a1a19;
+    --line:#2c2c2a;
+    --tick-dim:#3a3a37;
+    --tick-lit:#f2f0ea;
+    --text:#f2f0ea;
+    --text-dim:#8f8d86;
+    --danger:#b5453c;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{
+    background:transparent;
+    color:var(--text);
+    font-family:'Inter',sans-serif;
+    height:100%;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+  }
+  .widget{
+    width:340px;
+    background:var(--surface);
+    border:1px solid var(--line);
+    border-radius:4px;
+    padding:28px 24px 22px;
+  }
+
+  /* Tabs */
+  .tabs{
+    display:flex;
+    gap:20px;
+    border-bottom:1px solid var(--line);
+    margin-bottom:24px;
+  }
+  .tab{
+    background:none;
+    border:none;
+    color:var(--text-dim);
+    font-family:'Inter',sans-serif;
+    font-size:12px;
+    letter-spacing:0.08em;
+    text-transform:uppercase;
+    padding:0 0 10px;
+    cursor:pointer;
+    border-bottom:2px solid transparent;
+    transition:color .2s;
+  }
+  .tab.active{ color:var(--text); border-bottom-color:var(--text); }
+  .tab:focus-visible{ outline:1px solid var(--text); outline-offset:2px; }
+
+  /* Dial */
+  .dial-wrap{
+    position:relative;
+    width:220px;
+    height:220px;
+    margin:0 auto 20px;
+  }
+  svg.dial{ width:100%; height:100%; display:block; }
+  .tick{ stroke:var(--tick-dim); stroke-width:1.4; transition:stroke .35s ease; }
+  .tick.major{ stroke-width:2; }
+  .tick.lit{ stroke:var(--tick-lit); }
+  #sweepHand{
+    stroke:var(--tick-lit);
+    stroke-width:1.6;
+    stroke-linecap:round;
+    opacity:0;
+    transition:opacity .2s;
+  }
+  #sweepHand.visible{ opacity:1; }
+
+  .readout{
+    position:absolute;
+    inset:0;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    pointer-events:none;
+  }
+  .time{
+    font-family:'JetBrains Mono',monospace;
+    font-size:34px;
+    font-weight:500;
+    letter-spacing:-0.02em;
+    font-variant-numeric:tabular-nums;
+  }
+  .centis{
+    font-family:'JetBrains Mono',monospace;
+    font-size:14px;
+    color:var(--text-dim);
+    margin-top:2px;
+    font-variant-numeric:tabular-nums;
+  }
+  .phase{
+    font-size:11px;
+    letter-spacing:0.1em;
+    text-transform:uppercase;
+    color:var(--text-dim);
+    margin-top:6px;
+  }
+
+  /* Pomodoro settings */
+  .pomo-settings{
+    display:flex;
+    justify-content:space-between;
+    gap:16px;
+    margin-bottom:20px;
+  }
+  .stepper{
+    flex:1;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    border:1px solid var(--line);
+    border-radius:3px;
+    padding:6px 10px;
+  }
+  .stepper-label{ font-size:11px; color:var(--text-dim); }
+  .stepper-controls{ display:flex; align-items:center; gap:8px; }
+  .stepper-controls button{
+    width:20px; height:20px;
+    background:none;
+    border:1px solid var(--line);
+    color:var(--text);
+    border-radius:2px;
+    cursor:pointer;
+    font-size:13px;
+    line-height:1;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .stepper-controls button:disabled{ opacity:0.3; cursor:default; }
+  .stepper-controls button:hover:not(:disabled){ background:var(--line); }
+  .stepper-val{
+    font-family:'JetBrains Mono',monospace;
+    font-size:13px;
+    width:22px;
+    text-align:center;
+  }
+
+  /* Controls */
+  .controls{
+    display:flex;
+    gap:10px;
+  }
+  .controls button{
+    flex:1;
+    padding:11px 0;
+    border-radius:3px;
+    font-family:'Inter',sans-serif;
+    font-size:12px;
+    font-weight:600;
+    letter-spacing:0.06em;
+    text-transform:uppercase;
+    cursor:pointer;
+    transition:background .15s, opacity .15s;
+  }
+  #startBtn{
+    background:var(--tick-lit);
+    color:#141414;
+    border:1px solid var(--tick-lit);
+  }
+  #startBtn:hover{ opacity:0.88; }
+  #startBtn.running{ background:var(--danger); border-color:var(--danger); color:#f2f0ea; }
+  #resetBtn{
+    background:none;
+    border:1px solid var(--line);
+    color:var(--text-dim);
+  }
+  #resetBtn:hover{ color:var(--text); border-color:var(--text-dim); }
+  button:focus-visible{ outline:1px solid var(--text); outline-offset:2px; }
+
+  .footer{
+    margin-top:18px;
+    text-align:center;
+    font-size:11px;
+    color:var(--text-dim);
+    letter-spacing:0.02em;
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    .tick, #sweepHand, #startBtn{ transition:none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="widget">
+  <div class="tabs">
+    <button class="tab active" data-mode="pomodoro">뽀모도로</button>
+    <button class="tab" data-mode="stopwatch">스톱워치</button>
+  </div>
+
+  <div class="dial-wrap">
+    <svg class="dial" viewBox="0 0 200 200">
+      <g id="ticks"></g>
+      <line id="sweepHand" x1="100" y1="100" x2="100" y2="35"></line>
+    </svg>
+    <div class="readout">
+      <div class="time" id="timeDisplay">25:00</div>
+      <div class="centis" id="centisDisplay" style="display:none;">.00</div>
+      <div class="phase" id="phaseLabel">집중</div>
+    </div>
+  </div>
+
+  <div class="pomo-settings" id="pomoSettings">
+    <div class="stepper">
+      <span class="stepper-label">집중</span>
+      <div class="stepper-controls">
+        <button id="workMinus">−</button>
+        <span class="stepper-val" id="workVal">25</span>
+        <button id="workPlus">+</button>
+      </div>
+    </div>
+    <div class="stepper">
+      <span class="stepper-label">휴식</span>
+      <div class="stepper-controls">
+        <button id="breakMinus">−</button>
+        <span class="stepper-val" id="breakVal">5</span>
+        <button id="breakPlus">+</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button id="resetBtn">초기화</button>
+    <button id="startBtn">시작</button>
+  </div>
+
+  <div class="footer" id="footer">오늘 완료한 뽀모도로: 0회</div>
+</div>
+
+<script>
+(function(){
+  const svgTicks = document.getElementById('ticks');
+  const timeDisplay = document.getElementById('timeDisplay');
+  const centisDisplay = document.getElementById('centisDisplay');
+  const phaseLabel = document.getElementById('phaseLabel');
+  const startBtn = document.getElementById('startBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const tabs = document.querySelectorAll('.tab');
+  const pomoSettings = document.getElementById('pomoSettings');
+  const sweepHand = document.getElementById('sweepHand');
+  const footer = document.getElementById('footer');
+  const workVal = document.getElementById('workVal');
+  const breakVal = document.getElementById('breakVal');
+
+  // --- Build 60 tick marks ---
+  const CX = 100, CY = 100;
+  const ticks = [];
+  for(let i=0;i<60;i++){
+    const angle = (i*6 - 90) * Math.PI/180;
+    const major = i % 5 === 0;
+    const rOuter = 92;
+    const rInner = major ? 78 : 85;
+    const x1 = CX + rOuter*Math.cos(angle);
+    const y1 = CY + rOuter*Math.sin(angle);
+    const x2 = CX + rInner*Math.cos(angle);
+    const y2 = CY + rInner*Math.sin(angle);
+    const line = document.createElementNS('http://www.w3.org/2000/svg','line');
+    line.setAttribute('x1',x1); line.setAttribute('y1',y1);
+    line.setAttribute('x2',x2); line.setAttribute('y2',y2);
+    line.setAttribute('class','tick'+(major?' major':''));
+    svgTicks.appendChild(line);
+    ticks.push(line);
+  }
+
+  function setLitTicks(count){ // 0-60, lights ticks[0..count)
+    for(let i=0;i<60;i++){
+      ticks[i].classList.toggle('lit', i < count);
+    }
+  }
+
+  // --- Audio beep (Web Audio API, no external files) ---
+  let audioCtx = null;
+  function ensureAudio(){
+    if(!audioCtx){
+      try{ audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+      catch(e){ audioCtx = null; }
+    }
+    if(audioCtx && audioCtx.state === 'suspended'){ audioCtx.resume(); }
+  }
+  function beep(freq, dur){
+    if(!audioCtx) return;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.0001, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.25, audioCtx.currentTime + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + dur);
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + dur + 0.05);
+  }
+  function playPhaseEndBeep(){ beep(880, 0.18); setTimeout(()=>beep(880,0.18), 250); }
+
+  // --- Persistent storage (pomodoro count today, durations) ---
+  function todayKey(){
+    const d = new Date();
+    return 'pomo-count:' + d.getFullYear() + '-' + (d.getMonth()+1) + '-' + d.getDate();
+  }
+  async function loadState(){
+    try{
+      const durRes = await window.storage.get('pomo-durations');
+      if(durRes && durRes.value){
+        const parsed = JSON.parse(durRes.value);
+        workMinutes = parsed.work || 25;
+        breakMinutes = parsed.break || 5;
+      }
+    }catch(e){}
+    try{
+      const countRes = await window.storage.get(todayKey());
+      if(countRes && countRes.value){ completedToday = parseInt(countRes.value,10) || 0; }
+    }catch(e){}
+    workVal.textContent = workMinutes;
+    breakVal.textContent = breakMinutes;
+    footer.textContent = '오늘 완료한 뽀모도로: ' + completedToday + '회';
+  }
+  async function saveDurations(){
+    try{ await window.storage.set('pomo-durations', JSON.stringify({work:workMinutes, break:breakMinutes})); }
+    catch(e){}
+  }
+  async function incrementCompleted(){
+    completedToday += 1;
+    footer.textContent = '오늘 완료한 뽀모도로: ' + completedToday + '회';
+    try{ await window.storage.set(todayKey(), String(completedToday)); }
+    catch(e){}
+  }
+
+  // --- State ---
+  let mode = 'pomodoro'; // 'pomodoro' | 'stopwatch'
+  let workMinutes = 25, breakMinutes = 5;
+  let completedToday = 0;
+
+  // Pomodoro runtime
+  let pomoPhase = 'work'; // 'work' | 'break'
+  let pomoRunning = false;
+  let pomoEndTs = null;
+  let pomoRemaining = workMinutes*60; // seconds, used when paused
+  let pomoInterval = null;
+
+  // Stopwatch runtime
+  let swRunning = false;
+  let swStartTs = null;
+  let swElapsedMs = 0;
+  let swRaf = null;
+
+  function fmt(sec){
+    sec = Math.max(0, Math.round(sec));
+    const m = Math.floor(sec/60), s = sec%60;
+    return String(m).padStart(2,'0')+':'+String(s).padStart(2,'0');
+  }
+  function fmtStopwatch(ms){
+    const totalSec = ms/1000;
+    const h = Math.floor(totalSec/3600);
+    const m = Math.floor((totalSec%3600)/60);
+    const s = Math.floor(totalSec%60);
+    const centis = Math.floor((ms%1000)/10);
+    const main = h>0
+      ? String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(s).padStart(2,'0')
+      : String(m).padStart(2,'0')+':'+String(s).padStart(2,'0');
+    return {main, centis:String(centis).padStart(2,'0')};
+  }
+
+  // --- Pomodoro logic ---
+  function pomoTotalSec(){ return (pomoPhase==='work'?workMinutes:breakMinutes)*60; }
+
+  function renderPomodoroIdle(){
+    timeDisplay.textContent = fmt(pomoRemaining);
+    phaseLabel.textContent = pomoPhase==='work' ? '집중' : '휴식';
+    const total = pomoTotalSec();
+    const elapsed = total - pomoRemaining;
+    setLitTicks(Math.round((pomoRemaining/total)*60));
+  }
+
+  function tickPomodoro(){
+    const remainingMs = pomoEndTs - Date.now();
+    const remainingSec = Math.max(0, Math.round(remainingMs/1000));
+    pomoRemaining = remainingSec;
+    renderPomodoroIdle();
+    if(remainingMs <= 0){
+      clearInterval(pomoInterval);
+      playPhaseEndBeep();
+      if(pomoPhase === 'work'){
+        incrementCompleted();
+        pomoPhase = 'break';
+      } else {
+        pomoPhase = 'work';
+      }
+      pomoRemaining = pomoTotalSec();
+      // auto-continue into next phase
+      pomoEndTs = Date.now() + pomoRemaining*1000;
+      renderPomodoroIdle();
+      pomoInterval = setInterval(tickPomodoro, 250);
+    }
+  }
+
+  function startPomodoro(){
+    ensureAudio();
+    pomoRunning = true;
+    pomoEndTs = Date.now() + pomoRemaining*1000;
+    pomoInterval = setInterval(tickPomodoro, 250);
+    startBtn.textContent = '일시정지';
+    startBtn.classList.add('running');
+    setPomoSettingsDisabled(true);
+  }
+  function pausePomodoro(){
+    pomoRunning = false;
+    clearInterval(pomoInterval);
+    pomoRemaining = Math.max(0, Math.round((pomoEndTs - Date.now())/1000));
+    startBtn.textContent = '시작';
+    startBtn.classList.remove('running');
+    setPomoSettingsDisabled(false);
+  }
+  function resetPomodoro(){
+    pomoRunning = false;
+    clearInterval(pomoInterval);
+    pomoPhase = 'work';
+    pomoRemaining = workMinutes*60;
+    startBtn.textContent = '시작';
+    startBtn.classList.remove('running');
+    setPomoSettingsDisabled(false);
+    renderPomodoroIdle();
+  }
+  function setPomoSettingsDisabled(disabled){
+    document.querySelectorAll('.stepper-controls button').forEach(b=> b.disabled = disabled);
+  }
+
+  // --- Stopwatch logic ---
+  function renderStopwatch(){
+    const {main, centis} = fmtStopwatch(swElapsedMs);
+    timeDisplay.textContent = main;
+    centisDisplay.textContent = '.'+centis;
+    const secInMinute = (swElapsedMs/1000) % 60;
+    setLitTicks(Math.floor(secInMinute));
+    const angle = (secInMinute/60)*360 - 90;
+    sweepHand.setAttribute('transform', 'rotate('+angle+' '+CX+' '+CY+')');
+  }
+  function loopStopwatch(){
+    swElapsedMs = Date.now() - swStartTs;
+    renderStopwatch();
+    swRaf = requestAnimationFrame(loopStopwatch);
+  }
+  function startStopwatch(){
+    ensureAudio();
+    swRunning = true;
+    swStartTs = Date.now() - swElapsedMs;
+    swRaf = requestAnimationFrame(loopStopwatch);
+    startBtn.textContent = '일시정지';
+    startBtn.classList.add('running');
+  }
+  function pauseStopwatch(){
+    swRunning = false;
+    cancelAnimationFrame(swRaf);
+    startBtn.textContent = '시작';
+    startBtn.classList.remove('running');
+  }
+  function resetStopwatch(){
+    swRunning = false;
+    cancelAnimationFrame(swRaf);
+    swElapsedMs = 0;
+    startBtn.textContent = '시작';
+    startBtn.classList.remove('running');
+    renderStopwatch();
+  }
+
+  // --- Mode switching ---
+  function switchMode(newMode){
+    if(newMode === mode) return;
+    // stop whichever is running
+    if(pomoRunning) pausePomodoro();
+    if(swRunning) pauseStopwatch();
+    mode = newMode;
+    tabs.forEach(t=> t.classList.toggle('active', t.dataset.mode===mode));
+    pomoSettings.style.display = mode==='pomodoro' ? 'flex' : 'none';
+    centisDisplay.style.display = mode==='stopwatch' ? 'block' : 'none';
+    footer.style.display = mode==='pomodoro' ? 'block' : 'none';
+    sweepHand.classList.toggle('visible', mode==='stopwatch');
+    if(mode==='pomodoro'){ resetPomodoro(); }
+    else { resetStopwatch(); }
+  }
+
+  // --- Wire up controls ---
+  tabs.forEach(t=> t.addEventListener('click', ()=> switchMode(t.dataset.mode)));
+
+  startBtn.addEventListener('click', ()=>{
+    if(mode==='pomodoro'){
+      pomoRunning ? pausePomodoro() : startPomodoro();
+    } else {
+      swRunning ? pauseStopwatch() : startStopwatch();
+    }
+  });
+  resetBtn.addEventListener('click', ()=>{
+    if(mode==='pomodoro') resetPomodoro(); else resetStopwatch();
+  });
+
+  document.getElementById('workMinus').addEventListener('click', ()=>{
+    workMinutes = Math.max(5, workMinutes-5);
+    workVal.textContent = workMinutes;
+    saveDurations();
+    if(pomoPhase==='work') { pomoRemaining = workMinutes*60; renderPomodoroIdle(); }
+  });
+  document.getElementById('workPlus').addEventListener('click', ()=>{
+    workMinutes = Math.min(60, workMinutes+5);
+    workVal.textContent = workMinutes;
+    saveDurations();
+    if(pomoPhase==='work') { pomoRemaining = workMinutes*60; renderPomodoroIdle(); }
+  });
+  document.getElementById('breakMinus').addEventListener('click', ()=>{
+    breakMinutes = Math.max(1, breakMinutes-1);
+    breakVal.textContent = breakMinutes;
+    saveDurations();
+    if(pomoPhase==='break') { pomoRemaining = breakMinutes*60; renderPomodoroIdle(); }
+  });
+  document.getElementById('breakPlus').addEventListener('click', ()=>{
+    breakMinutes = Math.min(30, breakMinutes+1);
+    breakVal.textContent = breakMinutes;
+    saveDurations();
+    if(pomoPhase==='break') { pomoRemaining = breakMinutes*60; renderPomodoroIdle(); }
+  });
+
+  // --- Init ---
+  loadState().then(()=>{
+    pomoRemaining = workMinutes*60;
+    renderPomodoroIdle();
+  });
+})();
+</script>
+</body>
+</html>
